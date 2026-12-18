@@ -7,6 +7,8 @@ globalThis.localStorage = {
 
 const store = await import('../src/store.js');
 const parse = await import('../src/parse.js');
+const mcp = await import('../src/mcp.js');
+const coach = await import('../src/coach.js');
 
 const state = store.blank();
 state.sessions['2026-12-16'] = { date: '2026-12-16', day: 'P', week: 9, ex: { P1: [{ w: 185, r: 8 }] }, customFlag: 'keep-me' };
@@ -35,5 +37,15 @@ const stall = parse.parseCommand('stall check', ctx);
 if (!stall.reply.includes('hold')) throw new Error('stall parse');
 const notice = parse.parseCommand('notice: flinched before homework', ctx);
 if (notice.patches[0].type !== 'notice') throw new Error('notice parse');
+
+mcp.addServer({ name: 'Zap', url: 'https://example.com/mcp', token: 'secret-token' });
+if (mcp.publicHttps('http://example.com/mcp')) throw new Error('http plugin accepted');
+if (mcp.publicHttps('https://127.0.0.1/mcp')) throw new Error('loopback plugin accepted');
+const leaked = JSON.stringify(store.backupEnvelope(state, '2026-12-18'));
+if (leaked.includes('secret-token')) throw new Error('mcp token leaked into backup');
+const sse = mcp.parseMcpPayload('event: message\ndata: {"jsonrpc":"2.0","result":{"tools":[]}}\n', 'text/event-stream');
+if (!sse.result) throw new Error('sse parse');
+const card = coach.toolCard('Proposed.', [{ name: 'echo', arguments: '{"n":1}' }]);
+if (card.patches[0].type !== 'mcp' || card.patches[0].args.n !== 1) throw new Error('tool card');
 
 console.log('backup and parser ok');

@@ -79,7 +79,7 @@ Backup envelope:
 { "app": "MP Log", "version": 2, "exported": "YYYY-MM-DD", "data": { } }
 ```
 
-`data` holds `sessions`, `days`, `checkins`, `reviews`, `tasks`, `events`, `goals`, `studyplans`, `coach`, `settings`. Import must also accept a raw object with those keys. Unknown keys survive export → import. API keys are never part of the backup.
+`data` holds `sessions`, `days`, `checkins`, `reviews`, `tasks`, `events`, `goals`, `studyplans`, `coach`, `settings`. Import must also accept a raw object with those keys. Unknown keys survive export → import. API keys (`mp-log-keys`) and MCP plugins (`mp-log-mcp`: name, https address, token) are never part of the backup.
 
 A session is `{ date, day, week, ex: { [exerciseKey]: [{ w, r }] }, start, end }`. A day log uses `wt`, `sleep`, `kcal`, `protein`, `steps`, plus hardware flags.
 
@@ -93,10 +93,13 @@ Static PWA. No framework. Modules stay small and do not import the DOM unless th
 | `src/store.js` | `tglog-v2` load, save, import, export |
 | `src/cut.js` | Week target, chain-law bottleneck, stall tree |
 | `src/parse.js` | Offline command language |
+| `src/mcp.js` | Remote plugin list. One active server. Calls wait for Apply |
+| `src/coach.js` | Live model request. Turns a proposed tool call into an Apply card |
 | `src/app.js` | Screens, taps, timers |
 | `styles.css` | Forged obsidian / brushed steel / championship gold |
-| `sw.js` | Offline shell |
-| `server/coach.js` | Optional live model call. Move it to `api/coach.js` on Vercel. The key stays on the phone and is sent only for that request |
+| `sw.js` | Offline shell. Does not cache `/api/` or any POST |
+| `server/coach.js` | Optional live model call. Move it to `api/coach.js` on Vercel. The key stays on the phone and is sent only for that request. Tool calls are returned, not run |
+| `server/mcp.js` | Same-origin proxy for one JSON-RPC call. Move it to `api/mcp.js` on Vercel. The token is forwarded and not stored |
 
 Visual system: obsidian ground `#090b10`, brushed steel borders, championship gold `#f0b429`, crimson iron `#e53e3e`. Five-tab dock: Today, Lift, Plan, Progress, AI Coach. This is not an iOS Settings skin.
 

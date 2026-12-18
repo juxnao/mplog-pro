@@ -88,7 +88,7 @@ h1 { font-size: 34px; line-height: 1; text-transform: uppercase; }
 .lift-head { display: flex; justify-content: space-between; gap: 8px; align-items: end; }
 .ex { display: grid; gap: 8px; }
 .ex h2 { font-size: 26px; text-transform: uppercase; }
-.meta { color: var(--muted); font-size: 13px; }
+.meta { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .target { color: var(--gold); font-family: var(--display); letter-spacing: .08em; }
 .cues { margin: 0; padding-left: 18px; color: #d9dee6; }
 .cues li { margin: 3px 0; }

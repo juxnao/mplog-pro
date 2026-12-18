@@ -5,12 +5,15 @@ import {
 } from './program.js';
 import { bottleneck, cutProgress, lastWeight, muscleVolume, planWeight, sessionVolume, stallReport } from './cut.js';
 import { parseCommand } from './parse.js';
+import { activeServer, addServer, callTool, dropServer, listTools, loadMcp, useServer } from './mcp.js';
+import { askCoach, coachSystem, toolCard } from './coach.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const data = load();
 const ui = {
   tab: 'today', date: today(), open: 0, rest: null, resolve: null, live: false,
-  buffer: true, coach: '', coachCard: null, sheet: null, msg: ''
+  buffer: true, coach: '', coachCard: null, sheet: null, msg: '',
+  plugins: false, toolsOpen: false, mcpTools: [], mcpNote: ''
 };
 
 const targetOf = k => {
@@ -383,11 +386,21 @@ const weekStartKey = weekStart;
 function renderCoach() {
   const card = ui.coachCard;
   const keys = readKeys();
+  const mcp = loadMcp();
+  const active = mcp.servers.find(s => s.id === mcp.active);
+  const providers = [['xai', 'xAI Grok'], ['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['gemini', 'Gemini']];
+  const pluginForm = ui.plugins ? `<form data-act="plugin-form">
+      <input class="field" name="name" placeholder="Name" maxlength="40" autocomplete="off">
+      <input class="field" name="url" placeholder="https:// plugin address" inputmode="url" autocomplete="off">
+      <input class="field" name="token" type="password" placeholder="Token, if it has one" autocomplete="off">
+      <button class="go" type="submit">Save plugin</button>
+    </form>
+    ${mcp.servers.map(s => `<div class="row"><span>${esc(s.name)}</span><span class="tools"><button class="ghost${s.id === mcp.active ? ' on' : ''}" data-act="mcp-use" data-id="${esc(s.id)}">Use</button><button class="ghost" data-act="mcp-drop" data-id="${esc(s.id)}">Remove</button></span></div>`).join('')}` : '';
   document.getElementById('view').innerHTML = `<div class="stack">
     <div class="panel"><p class="kicker">Command</p>
       <form data-act="coach-form"><input class="field" name="q" value="${esc(ui.coach)}" placeholder="incline 225x8x3 · bw 214.2 · stall check" autocomplete="off">
       <button class="go" type="submit">Read</button></form>
-      ${card ? `<p style="white-space:pre-wrap">${esc(card.reply)}</p>${(card.patches || []).map((p, i) => `<button class="apply" data-act="apply" data-i="${i}">${esc(p.label || 'Apply')}</button>`).join(' ')}` : ''}
+      ${card ? `<p style="white-space:pre-wrap">${esc(card.reply)}</p>${(card.patches || []).map((p, i) => `<p class="meta">${esc(p.name || p.label || 'Apply')}${p.args ? ' ' + esc(JSON.stringify(p.args).slice(0, 180)) : ''}</p><button class="apply" data-act="apply" data-i="${i}">${esc(p.label || 'Apply')}</button>`).join('')}` : ''}
       <p class="msg">${esc(ui.msg)}</p>
     </div>
     <div class="panel"><p class="kicker">Keep your edge ${data.settings.coachEdge === false ? 'off' : 'on'}</p>
@@ -398,11 +411,19 @@ function renderCoach() {
     </div>
     <form class="panel" data-act="keys">
       <p class="kicker">API key · stays on this phone</p>
-      <select name="provider"><option value="xai">xAI Grok</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select>
+      <select name="provider">${providers.map(([id, label]) => `<option value="${id}"${(keys.provider || 'xai') === id ? ' selected' : ''}>${label}</option>`).join('')}</select>
       <input class="field" name="key" type="password" placeholder="${keys.key ? 'Key saved' : 'Paste a key'}" autocomplete="off">
       <input class="field" name="model" placeholder="Model (optional)" value="${esc(keys.model || '')}">
       <button class="ghost" type="submit">Save key locally</button>
     </form>
+    <div class="panel">
+      <div class="row"><div><p class="kicker">Plugins</p><b>${esc(active ? active.name : 'None')}</b></div>
+        <button class="ghost" data-act="plugins">${ui.plugins ? 'Close' : 'Add'}</button></div>
+      ${pluginForm}
+      <button class="ghost" data-act="mcp-tools" ${active ? '' : 'disabled'}>${ui.toolsOpen ? 'Hide names' : `Tools${ui.mcpTools.length ? ` (${ui.mcpTools.length})` : ''}`}</button>
+      ${ui.toolsOpen ? `<div class="meta">${ui.mcpTools.map(t => esc(t.name)).join(' · ') || 'None loaded.'}</div>` : ''}
+      <p class="meta">${esc(ui.mcpNote)}</p>
+    </div>
   </div>`;
 }
 
@@ -546,7 +567,21 @@ function onClick(e) {
   if (act === 'keep25') { if (ui.resolve) ui.resolve.end = Date.now() + 25 * 60000; render(); return; }
   if (act === 'arm') { data.settings.armed[b.dataset.v] = !data.settings.armed[b.dataset.v]; persist(); render(); return; }
   if (act === 'edge') { data.settings.coachEdge = data.settings.coachEdge === false; persist(); render(); return; }
-  if (act === 'apply' && ui.coachCard) { applyPatch(ui.coachCard.patches[Number(b.dataset.i)]); return; }
+  if (act === 'plugins') { ui.plugins = !ui.plugins; render(); return; }
+  if (act === 'mcp-use') { useServer(b.dataset.id); ui.mcpTools = []; ui.toolsOpen = false; render(); return; }
+  if (act === 'mcp-drop') { dropServer(b.dataset.id); ui.mcpTools = []; ui.toolsOpen = false; render(); return; }
+  if (act === 'mcp-tools') {
+    if (!ui.mcpTools.length) { loadPluginTools(); return; }
+    ui.toolsOpen = !ui.toolsOpen;
+    render();
+    return;
+  }
+  if (act === 'apply' && ui.coachCard) {
+    const patch = ui.coachCard.patches[Number(b.dataset.i)];
+    if (patch?.type === 'mcp') { runPlugin(patch); return; }
+    applyPatch(patch);
+    return;
+  }
   if (act === 'export') {
     const blob = new Blob([JSON.stringify(backupEnvelope(data, today()), null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `MP Log backup ${today()}.json`; a.click();
@@ -627,6 +662,16 @@ async function onSubmit(e) {
     } catch { ui.msg = 'Could not read that file.'; }
     render(); return;
   }
+  if (act === 'plugin-form') {
+    const fd = new FormData(form);
+    const saved = addServer({ name: fd.get('name'), url: fd.get('url'), token: fd.get('token') });
+    ui.mcpNote = saved.ok ? 'Saved on this phone only.' : saved.error;
+    ui.mcpTools = [];
+    ui.toolsOpen = false;
+    if (saved.ok) ui.plugins = false;
+    render();
+    return;
+  }
   if (act === 'live-form') {
     const ask = String(new FormData(form).get('ask') || '').trim();
     const out = document.getElementById('live-out');
@@ -634,18 +679,61 @@ async function onSubmit(e) {
     if (!keys.key) { if (out) out.textContent = 'Add a key first. Offline commands still work above.'; return; }
     if (out) out.textContent = 'Thinking…';
     const stall = stallReport(data, ui.date);
-    const system = `You are Marcus's physique coach inside MP Log Pro. ${data.settings.coachEdge === false ? '' : 'Never flatter him. Label facts and guesses. On a major cut, training, or schedule decision, ask for his take and stop. Do not give the recommendation in that same reply.'}
-Facts from his log:
-${stall.facts.join('\n')}
-Call already in the app: ${stall.call}
-Split today: ${DAYS[dayKey(data, ui.date)].name}. Targets: ${targetOf('kcal')} kcal, ${targetOf('protein')} g protein, ${targetOf('steps')} steps, ${targetOf('sleep')} h sleep.
-Keep it under 8 lines.`;
+    const system = coachSystem({
+      edge: data.settings.coachEdge,
+      facts: stall.facts,
+      call: stall.call,
+      split: DAYS[dayKey(data, ui.date)].name,
+      targets: { kcal: targetOf('kcal'), protein: targetOf('protein'), steps: targetOf('steps'), sleep: targetOf('sleep') }
+    });
     try {
-      const r = await fetch('/api/coach', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: keys.provider || 'xai', key: keys.key, model: keys.model, messages: [{ role: 'system', content: system }, { role: 'user', content: ask }] }) });
-      const j = await r.json();
-      if (out) out.textContent = j.text || j.error || 'No reply.';
-    } catch { if (out) out.textContent = 'Live coach needs a connection. Offline commands still work.'; }
+      const j = await askCoach({ keys, system, ask, tools: ui.mcpTools });
+      const card = toolCard(j.text, j.toolCalls);
+      if (card.patches.length) {
+        ui.coachCard = card;
+        ui.msg = '';
+        render();
+        const next = document.getElementById('live-out');
+        if (next) next.textContent = 'Tap Apply. Nothing has run.';
+      } else if (out) out.textContent = j.text || 'No reply.';
+    } catch (err) {
+      if (out) out.textContent = err.message || 'Live coach needs a connection. Offline commands still work.';
+    }
   }
+}
+
+async function loadPluginTools() {
+  const server = activeServer();
+  if (!server) { ui.mcpNote = 'Add a plugin first.'; render(); return; }
+  ui.mcpNote = 'Loading tools…';
+  render();
+  try {
+    ui.mcpTools = await listTools(server);
+    ui.toolsOpen = false;
+    ui.mcpNote = `${ui.mcpTools.length} tools. Names stay folded until you open them.`;
+  } catch (err) {
+    ui.mcpTools = [];
+    ui.mcpNote = err.message || 'This plugin needs a connection. Offline commands still work.';
+  }
+  render();
+}
+
+let pluginBusy = false;
+async function runPlugin(patch) {
+  if (pluginBusy) return;
+  const server = activeServer();
+  if (!server) { ui.msg = 'Add a plugin first.'; render(); return; }
+  pluginBusy = true;
+  ui.msg = 'Running…';
+  render();
+  try {
+    ui.msg = await callTool(server, patch.name, patch.args);
+    ui.coachCard = null;
+  } catch (err) {
+    ui.msg = err.message || 'This plugin needs a connection. Offline commands still work.';
+  }
+  pluginBusy = false;
+  render();
 }
 
 function boot() {

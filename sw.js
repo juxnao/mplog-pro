@@ -1,5 +1,5 @@
-const CACHE = 'mplog-pro-3';
-const SHELL = ['./', './index.html', './styles.css', './manifest.webmanifest', './icon-180.png', './icon-512.png', './src/app.js', './src/program.js', './src/store.js', './src/cut.js', './src/parse.js'];
+const CACHE = 'mplog-pro-4';
+const SHELL = ['./', './index.html', './styles.css', './manifest.webmanifest', './icon-180.png', './icon-512.png', './src/app.js', './src/program.js', './src/store.js', './src/cut.js', './src/parse.js', './src/mcp.js', './src/coach.js'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -8,7 +8,7 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/api/')) return;
   e.respondWith(fetch(e.request).then(res => {
     const copy = res.clone();
     caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
